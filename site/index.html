@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shubka Browser — быстрый браузер со своим движком</title>
+<meta name="description" content="Shubka Browser: вкладки, расширения из Chrome Web Store, блокировщик рекламы, зашифрованные пароли. Версии для Android и Windows со встроенным движком.">
+<style>
+  :root{
+    --deep:#0F208D;
+    --violet:#5716FF;
+    --magenta:#A62AFF;
+    --pink:#E439B3;
+    --bg:#08070F;
+    --bg-soft:#0E0C1A;
+    --text:#F5F3FF;
+    --muted:#A9A5C4;
+    --line:rgba(255,255,255,.10);
+    --glass:rgba(255,255,255,.06);
+    --radius:22px;
+    --grad:linear-gradient(120deg,var(--violet) 0%,var(--magenta) 55%,var(--pink) 100%);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;
+    font-family:"Segoe UI",system-ui,-apple-system,"Inter",Roboto,Arial,sans-serif;
+    background:
+      radial-gradient(1200px 700px at 85% -10%,rgba(166,42,255,.35),transparent 60%),
+      radial-gradient(900px 600px at -10% 15%,rgba(87,22,255,.30),transparent 60%),
+      radial-gradient(800px 600px at 50% 110%,rgba(228,57,179,.22),transparent 60%),
+      var(--bg);
+    color:var(--text);
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:inherit;text-decoration:none}
+  .wrap{width:min(1160px,92vw);margin:0 auto}
+
+  /* ---------- header ---------- */
+  header{
+    position:sticky;top:0;z-index:50;
+    backdrop-filter:blur(18px);
+    background:rgba(10,8,20,.62);
+    border-bottom:1px solid var(--line);
+  }
+  .nav{display:flex;align-items:center;gap:26px;height:68px}
+  .brand{display:flex;align-items:center;gap:11px;font-weight:800;letter-spacing:-.3px;font-size:17px}
+  .logo{
+    width:34px;height:34px;border-radius:11px;background:var(--grad);
+    display:grid;place-items:center;box-shadow:0 8px 24px rgba(166,42,255,.45);
+  }
+  .logo svg{width:19px;height:19px}
+  .nav-links{display:flex;gap:22px;margin-left:auto;font-size:14.5px;color:var(--muted)}
+  .nav-links a:hover{color:#fff}
+  .nav .cta{
+    margin-left:8px;padding:10px 18px;border-radius:12px;background:var(--grad);
+    font-size:14px;font-weight:700;box-shadow:0 10px 26px rgba(166,42,255,.35)
+  }
+  @media(max-width:820px){.nav-links{display:none}}
+
+  /* ---------- hero ---------- */
+  .hero{padding:82px 0 40px;position:relative}
+  .eyebrow{
+    display:inline-flex;align-items:center;gap:9px;padding:7px 14px;border-radius:999px;
+    border:1px solid var(--line);background:var(--glass);font-size:12.5px;color:var(--muted);
+    letter-spacing:.02em;text-transform:uppercase
+  }
+  .dot{width:7px;height:7px;border-radius:50%;background:#4ade80;box-shadow:0 0 12px #4ade80}
+  h1{
+    font-size:clamp(38px,5.4vw,68px);line-height:1.03;letter-spacing:-.035em;
+    margin:22px 0 18px;font-weight:800;
+  }
+  h1 span{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .lead{font-size:clamp(16px,1.6vw,19px);color:var(--muted);max-width:640px;line-height:1.55;margin:0 0 34px}
+
+  .downloads{display:flex;flex-wrap:wrap;gap:14px;align-items:stretch}
+  .dl{
+    display:flex;align-items:center;gap:14px;padding:16px 22px;border-radius:18px;
+    border:1px solid var(--line);background:var(--glass);min-width:260px;
+    transition:transform .18s ease,border-color .18s ease,background .18s ease;
+  }
+  .dl:hover{transform:translateY(-2px);border-color:rgba(166,42,255,.65);background:rgba(166,42,255,.10)}
+  .dl.primary{background:var(--grad);border:0;box-shadow:0 18px 44px rgba(166,42,255,.35)}
+  .dl .icon{
+    width:44px;height:44px;border-radius:13px;display:grid;place-items:center;
+    background:rgba(255,255,255,.14);flex:none
+  }
+  .dl.primary .icon{background:rgba(255,255,255,.22)}
+  .dl .meta{display:flex;flex-direction:column;gap:2px}
+  .dl .meta b{font-size:15.5px}
+  .dl .meta small{font-size:12px;color:rgba(255,255,255,.75)}
+  .dl:not(.primary) .meta small{color:var(--muted)}
+  .dl .badge{margin-left:auto;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+  .hint{margin-top:14px;font-size:12.5px;color:var(--muted)}
+
+  /* ---------- mockup ---------- */
+  .mock{
+    margin-top:56px;border-radius:26px;border:1px solid var(--line);
+    background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.03));
+    box-shadow:0 40px 90px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.12);
+    overflow:hidden;
+  }
+  .mock-top{display:flex;align-items:center;gap:10px;padding:12px 16px;background:rgba(255,255,255,.05);border-bottom:1px solid var(--line)}
+  .traffic{display:flex;gap:7px}
+  .traffic i{width:11px;height:11px;border-radius:50%;display:block}
+  .traffic i:nth-child(1){background:#ff5f57}.traffic i:nth-child(2){background:#febc2e}.traffic i:nth-child(3){background:#28c840}
+  .tab{
+    display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:10px;font-size:12.5px;
+    background:rgba(255,255,255,.12);border:1px solid rgba(166,42,255,.45)
+  }
+  .tab.dim{background:transparent;border-color:transparent;color:var(--muted)}
+  .mock-url{
+    margin:10px 16px;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:999px;
+    background:rgba(255,255,255,.08);border:1px solid var(--line);font-size:13px;color:var(--muted)
+  }
+  .mock-body{display:grid;grid-template-columns:56px 1fr;gap:0;border-top:1px solid var(--line)}
+  .rail{display:flex;flex-direction:column;align-items:center;gap:14px;padding:18px 0;border-right:1px solid var(--line)}
+  .rail span{width:26px;height:26px;border-radius:9px;background:rgba(255,255,255,.10);display:block}
+  .rail span.on{background:var(--grad);box-shadow:0 6px 18px rgba(166,42,255,.4)}
+  .page{padding:34px 34px 40px;position:relative;min-height:300px;overflow:hidden}
+  .clock{font-size:58px;font-weight:300;letter-spacing:-2px;text-align:center;margin-top:8px}
+  .dateline{text-align:center;color:var(--muted);font-size:13px;margin-top:6px}
+  .mock-search{
+    margin:26px auto 0;max-width:520px;height:52px;border-radius:999px;display:flex;align-items:center;gap:12px;
+    padding:0 20px;background:rgba(255,255,255,.10);border:1px solid var(--line);
+    box-shadow:0 0 60px rgba(166,42,255,.35)
+  }
+  .mock-search .ph{color:var(--muted);font-size:13.5px}
+  .tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin:28px auto 0;max-width:640px}
+  .tile{height:74px;border-radius:14px;background:rgba(255,255,255,.07);border:1px solid var(--line);display:grid;place-items:center;gap:6px;padding:8px}
+  .tile i{width:26px;height:26px;border-radius:8px;display:block}
+  .tile b{font-size:9.5px;font-weight:500;color:var(--muted);letter-spacing:.01em}
+  @media(max-width:780px){.tiles{grid-template-columns:repeat(4,1fr)}.page{padding:24px 18px 28px}.clock{font-size:44px}}
+
+  /* ---------- sections ---------- */
+  section{padding:78px 0}
+  .section-head{max-width:720px;margin-bottom:34px}
+  .section-head h2{font-size:clamp(26px,3.2vw,40px);letter-spacing:-.03em;margin:0 0 12px;font-weight:800}
+  .section-head p{color:var(--muted);margin:0;font-size:15.5px;line-height:1.6}
+
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+  @media(max-width:1000px){.grid{grid-template-columns:repeat(2,1fr)}}
+  @media(max-width:560px){.grid{grid-template-columns:1fr}}
+  .card{
+    padding:22px;border-radius:var(--radius);border:1px solid var(--line);
+    background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.025));
+    transition:transform .18s ease,border-color .18s ease
+  }
+  .card:hover{transform:translateY(-3px);border-color:rgba(166,42,255,.5)}
+  .card .ic{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:rgba(166,42,255,.18);border:1px solid rgba(166,42,255,.35);margin-bottom:14px}
+  .card h3{margin:0 0 8px;font-size:16px;letter-spacing:-.01em}
+  .card p{margin:0;color:var(--muted);font-size:13.6px;line-height:1.55}
+
+  /* extensions band */
+  .band{
+    border-radius:28px;border:1px solid var(--line);overflow:hidden;
+    background:
+      radial-gradient(700px 300px at 85% 0%,rgba(228,57,179,.30),transparent 60%),
+      radial-gradient(600px 320px at 10% 100%,rgba(87,22,255,.35),transparent 60%),
+      rgba(255,255,255,.04);
+    display:grid;grid-template-columns:1.1fr .9fr;gap:24px;padding:40px
+  }
+  @media(max-width:900px){.band{grid-template-columns:1fr;padding:28px}}
+  .band h2{margin:0 0 12px;font-size:clamp(24px,3vw,34px);letter-spacing:-.03em}
+  .band p{color:var(--muted);line-height:1.65;font-size:15px;margin:0 0 18px}
+  .steps{display:flex;flex-direction:column;gap:12px}
+  .step{display:flex;gap:12px;align-items:flex-start;font-size:14px;color:#E9E6FF}
+  .step .num{display:grid;place-items:center;width:24px;height:24px;border-radius:8px;background:var(--grad);font-size:12px;flex:none;font-weight:700}
+  .code{
+    display:inline-block;margin-top:6px;padding:2px 8px;border-radius:7px;background:rgba(255,255,255,.08);
+    border:1px solid var(--line);font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#DCD6FF
+  }
+  .ext-card{
+    border-radius:20px;border:1px solid var(--line);background:rgba(8,6,16,.55);
+    padding:20px;display:flex;flex-direction:column;gap:14px;align-self:start
+  }
+  .ext-row{display:flex;align-items:center;gap:12px}
+  .ext-row .sq{width:36px;height:36px;border-radius:11px;background:var(--grad);display:grid;place-items:center;font-weight:800;font-size:14px}
+  .ext-row small{display:block;color:var(--muted);font-size:11.5px;margin-top:2px}
+  .pill{margin-left:auto;font-size:11px;padding:4px 9px;border-radius:999px;background:rgba(74,222,128,.15);color:#86efac;border:1px solid rgba(74,222,128,.35)}
+
+  /* download cards */
+  .dl-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media(max-width:860px){.dl-grid{grid-template-columns:1fr}}
+  .dl-card{
+    padding:28px;border-radius:26px;border:1px solid var(--line);
+    background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.02));
+    display:flex;flex-direction:column;gap:14px;position:relative;overflow:hidden
+  }
+  .dl-card::after{
+    content:"";position:absolute;inset:-40% -20% auto auto;width:280px;height:280px;border-radius:50%;
+    background:radial-gradient(circle,rgba(166,42,255,.28),transparent 65%);pointer-events:none
+  }
+  .dl-card h3{margin:0;font-size:22px;letter-spacing:-.02em}
+  .dl-card p{margin:0;color:var(--muted);font-size:13.6px;line-height:1.55}
+  .specs{display:flex;flex-wrap:wrap;gap:8px}
+  .specs span{font-size:11.5px;color:var(--muted);padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.04)}
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:10px;
+    padding:14px 22px;border-radius:14px;font-weight:700;font-size:14.5px;
+    background:var(--grad);box-shadow:0 14px 34px rgba(166,42,255,.32);
+    transition:transform .16s ease,filter .16s ease
+  }
+  .btn:hover{transform:translateY(-2px);filter:brightness(1.06)}
+  .btn.ghost{background:transparent;border:1px solid var(--line);box-shadow:none;color:var(--text)}
+  .btn.ghost:hover{border-color:rgba(166,42,255,.6)}
+  .dl-card .btn{margin-top:auto}
+  .os-note{font-size:12px;color:var(--muted);margin-top:2px}
+
+  footer{border-top:1px solid var(--line);padding:34px 0;color:var(--muted);font-size:13px}
+  .foot{display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:space-between}
+  .foot .links{display:flex;gap:18px}
+  .foot a:hover{color:#fff}
+
+  .reveal{opacity:1}
+
+  @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  .hero .wrap{animation:rise .6s ease both}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#top">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M4 12a8 8 0 0 1 16 0 8 8 0 0 1-16 0Z" stroke="white" stroke-width="1.8"/><path d="M4 12h16M12 4c2.4 2.2 3.6 5 3.6 8s-1.2 5.8-3.6 8c-2.4-2.2-3.6-5-3.6-8S9.6 6.2 12 4Z" stroke="white" stroke-width="1.4" opacity=".85"/></svg>
+      </span>
+      Shubka Browser
+    </a>
+    <nav class="nav-links">
+      <a href="#features">Возможности</a>
+      <a href="#extensions">Расширения</a>
+      <a href="#download">Скачать</a>
+    </nav>
+    <a class="cta" href="#download">Скачать</a>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap">
+      <span class="eyebrow"><span class="dot"></span>Windows · Android · версия 1.0.3</span>
+      <h1>Браузер, который<br><span>движок носит с собой</span></h1>
+      <p class="lead">
+        Shubka Browser — быстрый и приватный браузер. Полоса вкладок, левая панель разделов,
+        зашифрованные пароли, блокировщик рекламы и расширения из Chrome Web Store.
+        На Windows Chromium лежит внутри приложения — установленный в системе WebView2 не нужен.
+      </p>
+
+      <div class="downloads">
+        <a class="dl primary" href="downloads/ShubkaBrowser-android.apk" download>
+          <span class="icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M6 9h12v9a1 1 0 0 1-1 1h-1v3h-2v-3h-4v3H8v-3H7a1 1 0 0 1-1-1V9Z" fill="white"/><path d="M7 8a5 5 0 0 1 10 0H7Z" fill="white"/><circle cx="10" cy="5.4" r=".7" fill="#5716FF"/><circle cx="14" cy="5.4" r=".7" fill="#5716FF"/></svg>
+          </span>
+          <span class="meta"><b>Скачать для Android</b><small>APK · Android 6.0+</small></span>
+        </a>
+        <a class="dl" href="downloads/ShubkaBrowser-windows.zip" download>
+          <span class="icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M3 5.6 11 4.5v7H3v-5.9ZM12 4.4 21 3v8.5h-9V4.4ZM3 12.5h8v7L3 18.4v-5.9ZM12 12.5h9V21l-9-1.3v-7.2Z" fill="white"/></svg>
+          </span>
+          <span class="meta"><b>Скачать для Windows</b><small>Portable · Windows 10/11 x64</small></span>
+        </a>
+      </div>
+      <div class="hint" id="osHint">Выберите свою платформу — обе версии полнофункциональные.</div>
+
+      <div class="mock reveal">
+        <div class="mock-top">
+          <div class="traffic"><i></i><i></i><i></i></div>
+          <div class="tab"><span style="width:12px;height:12px;border-radius:4px;background:#E5312B;display:inline-block"></span>Яндекс</div>
+          <div class="tab dim">Настройки</div>
+          <div class="tab dim">Загрузки</div>
+          <div style="margin-left:auto;color:var(--muted);font-size:12px">— □ ×</div>
+        </div>
+        <div class="mock-url">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M7 11V8a5 5 0 0 1 10 0v3" stroke="#A9A5C4" stroke-width="1.8"/><rect x="5" y="11" width="14" height="9" rx="2" stroke="#A9A5C4" stroke-width="1.8"/></svg>
+          <span>ya.ru</span>
+          <span style="margin-left:auto">☆</span>
+        </div>
+        <div class="mock-body">
+          <div class="rail">
+            <span class="on"></span><span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <div class="page">
+            <div class="clock">14:07</div>
+            <div class="dateline">Вс, 13 декабря</div>
+            <div class="mock-search">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="6.5" stroke="#A9A5C4" stroke-width="1.8"/><path d="m16 16 4 4" stroke="#A9A5C4" stroke-width="1.8"/></svg>
+              <span class="ph">Введите запрос или адрес</span>
+            </div>
+            <div class="tiles">
+              <div class="tile"><i style="background:#E5312B"></i><b>Яндекс</b></div>
+              <div class="tile"><i style="background:#2A7BFF"></i><b>ВКонтакте</b></div>
+              <div class="tile"><i style="background:#3B3B4D"></i><b>RuTube</b></div>
+              <div class="tile"><i style="background:#005BFF"></i><b>Ozon</b></div>
+              <div class="tile"><i style="background:#CB11AB"></i><b>WB</b></div>
+              <div class="tile"><i style="background:#22AAFF"></i><b>Avito</b></div>
+              <div class="tile"><i style="background:#4A6BFF"></i><b>Госуслуги</b></div>
+              <div class="tile"><i style="background:#FF7A2F"></i><b>Кинопоиск</b></div>
+              <div class="tile"><i style="background:#5B9BFF"></i><b>Погода</b></div>
+              <div class="tile"><i style="background:#9B7BFF"></i><b>Перевод</b></div>
+              <div class="tile"><i style="background:#24292F"></i><b>GitHub</b></div>
+              <div class="tile"><i style="background:#6C4CF1"></i><b>MAX</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Всё, что нужно каждый день</h2>
+        <p>Не только вкладки и адресная строка — браузер закрывает чтение, пароли, загрузки и расширения.</p>
+      </div>
+      <div class="grid">
+        <article class="card reveal">
+          <div class="ic">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="14" rx="3" stroke="#C9B8FF" stroke-width="1.7"/><path d="M3 10h18" stroke="#C9B8FF" stroke-width="1.7"/></svg>
+          </div>
+          <h3>Вкладки и разделы</h3>
+          <p>Настройки, загрузки, история, библиотека и расширения открываются своими вкладками. Повторное нажатие переключает на уже открытую.</p>
+        </article>
+        <article class="card reveal">
+          <div class="ic">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 3 5 9v11h14V9l-7-6Z" stroke="#C9B8FF" stroke-width="1.7"/><path d="M9.5 20v-6h5v6" stroke="#C9B8FF" stroke-width="1.7"/></svg>
+          </div>
+          <h3>Приватность</h3>
+          <p>Приватные вкладки без истории, переключатели cookie и кэша, блокировщик рекламы и полная очистка данных в один пункт.</p>
+        </article>
+        <article class="card reveal">
+          <div class="ic">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="5" y="10" width="14" height="10" rx="2" stroke="#C9B8FF" stroke-width="1.7"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="#C9B8FF" stroke-width="1.7"/></svg>
+          </div>
+          <h3>Пароли под AES-256</h3>
+          <p>Хранилище на мастер-пароле: ключ AES-256-GCM из PBKDF2, генератор паролей, автоблокировка и автоочистка буфера.</p>
+        </article>
+        <article class="card reveal">
+          <div class="ic">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 4v11" stroke="#C9B8FF" stroke-width="1.8"/><path d="m7 11 5 5 5-5" stroke="#C9B8FF" stroke-width="1.8"/><path d="M5 20h14" stroke="#C9B8FF" stroke-width="1.8"/></svg>
+          </div>
+          <h3>Свои загрузки</h3>
+          <p>Нативное окно движка отключено: прогресс, отмена и история — в интерфейсе браузера. После старта вкладка возвращается на страницу.</p>
+        </article>
+        <article class="card reveal">
+          <div class="ic">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M4 5.5h7v13H4z" stroke="#C9B8FF" stroke-width="1.7"/><path d="M13 5.5h7v13h-7z" stroke="#C9B8FF" stroke-width="1.7"/></svg>
+          </div>
+          <h3>Чтение и заметки</h3>
+          <p>Сохраняйте статьи в офлайн-библиотеку, собирайте подборки ссылок и заметки — всё внутри браузера.</p>
+        </article>
+        <article class="card reveal">
+          <div class="ic">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="6.5" stroke="#C9B8FF" stroke-width="1.8"/><path d="m16 16 4.5 4.5" stroke="#C9B8FF" stroke-width="1.8"/></svg>
+          </div>
+          <h3>Поиск и масштаб</h3>
+          <p>Поиск по странице, масштаб 50–200 % с Ctrl +/−/0, перевод страницы и скриншот в один клик.</p>
+        </article>
+        <article class="card reveal">
+          <div class="ic">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M4 17V7l8-3 8 3v10l-8 3-8-3Z" stroke="#C9B8FF" stroke-width="1.7"/></svg>
+          </div>
+          <h3>Плитки сайтов</h3>
+          <p>Быстрый доступ на стартовой: добавляйте сайты, удаляйте лишние (крестик или правый клик) — список хранится локально.</p>
+        </article>
+        <article class="card reveal">
+          <div class="ic">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M4 12h16" stroke="#C9B8FF" stroke-width="1.8"/><path d="M12 4v16" stroke="#C9B8FF" stroke-width="1.8"/></svg>
+          </div>
+          <h3>Своё окно</h3>
+          <p>Без системного заголовка: полоса вкладок с перетаскиванием, скруглённые углы и кнопки окна в стиле браузера.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="extensions">
+    <div class="wrap">
+      <div class="band reveal">
+        <div>
+          <h2>Расширения из Chrome Web Store</h2>
+          <p>
+            Вставьте ссылку на расширение или его ID — браузер скачает файл, распакует его
+            и подключит к движку. Никаких «установить в один клик»: магазин не отдаёт такую
+            установку для встраиваемого Chromium, поэтому всё делается локально и прозрачно.
+          </p>
+          <div class="steps">
+            <div class="step"><span class="num">1</span><span>Откройте <strong>Расширения</strong> в левой панели или в меню.</span></div>
+            <div class="step"><span class="num">2</span><span>Вставьте ссылку вида <span class="code">chromewebstore.google.com/detail/…/&lt;id&gt;</span> или сам ID.</span></div>
+            <div class="step"><span class="num">3</span><span>Нажмите «Установить» — расширение появится в списке и заработает после перезагрузки страниц.</span></div>
+          </div>
+        </div>
+        <div class="ext-card">
+          <div class="ext-row">
+            <div class="sq">Я</div>
+            <div>Google Переводчик<br><small>aapbdbdomjkkjkaonfhkkikfgjllcleb</small></div>
+            <span class="pill">включено</span>
+          </div>
+          <div class="ext-row">
+            <div class="sq" style="background:linear-gradient(135deg,#2F7DF6,#00A3A3)">PDF</div>
+            <div>Microsoft Edge PDF Viewer<br><small>встроенное расширение движка</small></div>
+            <span class="pill">включено</span>
+          </div>
+          <div class="ext-row">
+            <div class="sq" style="background:linear-gradient(135deg,#E39A2B,#E5312B)">CB</div>
+            <div>Clipboard Extension<br><small>встроенное расширение движка</small></div>
+            <span class="pill">включено</span>
+          </div>
+          <p style="margin:0;color:var(--muted);font-size:12.5px">
+            Расширения, которым нужны закрытые API магазина (платежи, синхронизация Chrome),
+            могут работать частично — это ограничение встраиваемого движка.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Скачать Shubka Browser</h2>
+        <p>Две полноценные версии: мобильная и настольная. На Windows движок Chromium уже внутри архива.</p>
+      </div>
+      <div class="dl-grid">
+        <article class="dl-card" data-os="windows">
+          <h3>Windows 10/11 · x64</h3>
+          <p>Портативная сборка: распакуйте и запустите <span class="code">shubka_browser.exe</span>. Установленный WebView2 не требуется — Chromium лежит в папке <span class="code">webview2</span>.</p>
+          <div class="specs">
+            <span>≈ 0,95 ГБ</span><span>Без установки</span><span>Расширения</span><span>Свой движок</span>
+          </div>
+          <a class="btn" href="downloads/ShubkaBrowser-windows.zip" download>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 4v11" stroke="white" stroke-width="1.9"/><path d="m7 11 5 5 5-5" stroke="white" stroke-width="1.9"/><path d="M5 20h14" stroke="white" stroke-width="1.9"/></svg>
+            Скачать для Windows
+          </a>
+          <div class="os-note" data-note="windows"></div>
+        </article>
+
+        <article class="dl-card" data-os="android">
+          <h3>Android 6.0+</h3>
+          <p>APK-файл. Вкладки, приватный режим, зашифрованные пароли, загрузки с установкой APK прямо из браузера и синхронизация настроек на устройстве.</p>
+          <div class="specs">
+            <span>APK</span><span>≈ 25 МБ</span><span>Android 6.0+</span><span>Приватные вкладки</span>
+          </div>
+          <a class="btn" href="downloads/ShubkaBrowser-android.apk" download>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 4v11" stroke="white" stroke-width="1.9"/><path d="m7 11 5 5 5-5" stroke="white" stroke-width="1.9"/><path d="M5 20h14" stroke="white" stroke-width="1.9"/></svg>
+            Скачать для Android
+          </a>
+          <div class="os-note" data-note="android"></div>
+        </article>
+      </div>
+      <p class="hint" style="margin-top:18px">
+        Файлы дистрибутивов кладутся в папку <span class="code">site/downloads/</span>:
+        <span class="code">ShubkaBrowser-windows.zip</span> и <span class="code">ShubkaBrowser-android.apk</span>.
+      </p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div>© 2026 Shubka Browser · версия 1.0.3</div>
+    <div class="links">
+      <a href="#features">Возможности</a>
+      <a href="#extensions">Расширения</a>
+      <a href="#download">Скачать</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var ua = navigator.userAgent.toLowerCase();
+    var isAndroid = ua.indexOf('android') !== -1;
+    var isWindows = ua.indexOf('windows') !== -1;
+    var target = isAndroid ? 'android' : (isWindows ? 'windows' : null);
+
+    if (target) {
+      document.querySelectorAll('.dl-card').forEach(function (card) {
+        if (card.dataset.os === target) {
+          card.style.borderColor = 'rgba(166,42,255,.65)';
+          card.style.background =
+            'linear-gradient(180deg, rgba(166,42,255,.16), rgba(255,255,255,.02))';
+        }
+      });
+      document.querySelectorAll('[data-note]').forEach(function (note) {
+        if (note.dataset.note === target) {
+          note.textContent = 'Версия для вашей платформы';
+          note.style.color = '#C9B8FF';
+        }
+      });
+    }
+
+    var io = null;
+    document.querySelectorAll('.reveal').forEach(function (el) { el.classList.add('in'); });
+  })();
+</script>
+</body>
+</html>

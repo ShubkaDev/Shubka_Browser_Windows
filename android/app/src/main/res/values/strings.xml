@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_search_label">Поиск Shubka</string>
+    <string name="widget_links_label">Быстрый доступ Shubka</string>
+    <string name="widget_search_desc">Строка поиска Shubka Browser на главном экране</string>
+    <string name="widget_links_desc">Плитки быстрого доступа Shubka Browser</string>
+</resources>
