@@ -480,6 +480,69 @@ namespace flutter_inappwebview_plugin
               }
             }
 
+            const std::string downloadUrl =
+              uri ? wide_to_utf8(uri.get()) : std::string();
+            const bool isCrx =
+              downloadUrl.find("clients2.google.com/service/update2/crx") !=
+                std::string::npos ||
+              (downloadUrl.size() > 4 &&
+               downloadUrl.compare(downloadUrl.size() - 4, 4, ".crx") == 0);
+
+            if (isCrx) {
+              // Магазин расширений отдаёт .crx как файл. Загрузку НЕ отменяем
+              // (иначе страница показывает «Download canceled»), а сохраняем
+              // во временную папку и по завершении сообщаем во Flutter,
+              // чтобы приложение сразу установило расширение.
+              wchar_t tempPath[MAX_PATH] = {};
+              ::GetTempPathW(MAX_PATH, tempPath);
+              const std::wstring folder = std::wstring(tempPath) + L"ShubkaCrx";
+              ::CreateDirectoryW(folder.c_str(), nullptr);
+              wchar_t fileName[MAX_PATH] = {};
+              ::swprintf_s(fileName, L"%s\\%llu.crx", folder.c_str(),
+                           static_cast<unsigned long long>(::GetTickCount64()));
+              if (auto coPath = wil::make_cotaskmem_string(fileName)) {
+                args->put_ResultFilePath(coPath.get());
+              }
+              args->put_Handled(TRUE);
+
+              wil::com_ptr<ICoreWebView2DownloadOperation> operation;
+              if (SUCCEEDED(args->get_DownloadOperation(&operation)) && operation) {
+                static std::vector<wil::com_ptr<ICoreWebView2DownloadOperation>>
+                  activeDownloads;
+                activeDownloads.push_back(operation);
+                InAppWebView* self = this;
+                const std::wstring savedPath = fileName;
+                failedLog(operation->add_StateChanged(
+                  Callback<ICoreWebView2StateChangedEventHandler>(
+                    [self, savedPath](ICoreWebView2DownloadOperation* sender,
+                                      IUnknown*) -> HRESULT
+                    {
+                      COREWEBVIEW2_DOWNLOAD_STATE state;
+                      if (FAILED(sender->get_State(&state)) ||
+                          state != COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED) {
+                        return S_OK;
+                      }
+                      if (!self->webView) {
+                        return S_OK;
+                      }
+                      std::wstring escaped;
+                      for (const wchar_t ch : savedPath) {
+                        if (ch == L'\\' || ch == L'\'') {
+                          escaped += L'\\';
+                        }
+                        escaped += ch;
+                      }
+                      const std::wstring script =
+                        L"window.flutter_inappwebview && "
+                        L"window.flutter_inappwebview.callHandler("
+                        L"'shubkaCrxReady','" + escaped + L"');";
+                      self->webView->ExecuteScript(script.c_str(), nullptr);
+                      return S_OK;
+                    }).Get(), nullptr));
+              }
+              return S_OK;
+            }
+
             if (channelDelegate) {
               channelDelegate->onDownloadStartRequest(
                 uri ? std::make_optional(wide_to_utf8(uri.get())) : std::nullopt,

@@ -108,6 +108,15 @@ class _WebViewTabState extends State<WebViewTab> {
                 tab.webController = webController;
                 controller.installScrollNormalizer(webController);
                 webController.addJavaScriptHandler(
+                  handlerName: 'shubkaCrxReady',
+                  callback: (args) async {
+                    final path = args.isNotEmpty ? '${args.first}' : '';
+                    if (path.isEmpty) return 'bad-path';
+                    await controller.installExtensionFromCrxFile(path);
+                    return 'ok';
+                  },
+                );
+                webController.addJavaScriptHandler(
                   handlerName: 'shubkaInstallExtension',
                   callback: (args) async {
                     final id = args.isNotEmpty ? '${args.first}'.trim() : '';

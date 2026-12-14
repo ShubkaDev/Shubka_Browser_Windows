@@ -186,6 +186,17 @@ class BrowserController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Установка расширения из скачанного магазином файла .crx.
+  Future<void> installExtensionFromCrxFile(String path) async {
+    try {
+      final extension = await ExtensionsService.installFromFile(path);
+      await refreshExtensions();
+      _say('Расширение установлено: ${extension.name}');
+    } catch (error) {
+      _say('Не удалось установить расширение: $error');
+    }
+  }
+
   /// Удаляет расширение и убирает его из закреплённых.
   Future<void> removeExtension(String id) async {
     await ExtensionsService.remove(id);

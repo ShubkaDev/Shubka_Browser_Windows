@@ -234,6 +234,39 @@ class ExtensionsService {
     return match?.group(0);
   }
 
+  /// Ставит расширение из уже скачанного файла .crx: магазин отдаёт его
+  /// обычной загрузкой, мы её не отменяем и ставим файл по завершении.
+  static Future<BrowserExtension> installFromFile(String crxPath) async {
+    final file = File(crxPath);
+    final bytes = await file.readAsBytes();
+    if (bytes.length < 16) {
+      throw Exception('Файл расширения пуст или повреждён');
+    }
+    final match = RegExp(r'[a-p]{32}').firstMatch(file.uri.pathSegments.last);
+    final folderName =
+        match?.group(0) ?? DateTime.now().microsecondsSinceEpoch.toString();
+    final root = await _extensionsDirectory();
+    final target = Directory(
+      '${root.path}${Platform.pathSeparator}$folderName',
+    );
+    if (target.existsSync()) {
+      target.deleteSync(recursive: true);
+    }
+    _extractZip(_stripCrxHeader(Uint8List.fromList(bytes)), target);
+    final extensionRoot = _manifestRoot(target);
+    if (extensionRoot == null) {
+      throw Exception('В архиве нет manifest.json');
+    }
+    final extension = await addFromFolder(extensionRoot.path);
+    await adoptFolder(extensionRoot.path, extension.id);
+    try {
+      file.deleteSync();
+    } catch (_) {
+      // временный файл мог остаться открытым — не критично
+    }
+    return extension;
+  }
+
   static Future<String> installFromStore(
     String input, {
     void Function(double progress)? onProgress,
