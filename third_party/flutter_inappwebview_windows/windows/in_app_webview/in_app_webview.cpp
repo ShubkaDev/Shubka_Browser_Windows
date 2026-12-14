@@ -180,8 +180,22 @@ namespace flutter_inappwebview_plugin
       if (environment_options && succeededOrLog(environment_options.As(&environment_options6))) {
         environment_options6->put_AreBrowserExtensionsEnabled(TRUE);
       }
+      // Явно передаём папку профиля: при установке в Program Files стандартный
+      // каталог рядом с .exe недоступен для записи.
+      std::wstring user_data_folder;
+      {
+        wchar_t buffer[MAX_PATH] = {};
+        const DWORD length =
+          GetEnvironmentVariableW(L"WEBVIEW2_USER_DATA_FOLDER", buffer, MAX_PATH);
+        if (length > 0 && length < MAX_PATH) {
+          user_data_folder.assign(buffer, length);
+        }
+      }
+
       hr = CreateCoreWebView2EnvironmentWithOptions(
-        nullptr, nullptr, environment_options.Get(),
+        nullptr,
+        user_data_folder.empty() ? nullptr : user_data_folder.c_str(),
+        environment_options.Get(),
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(callback).Get());
     }
 

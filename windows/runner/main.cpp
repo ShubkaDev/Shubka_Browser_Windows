@@ -1,6 +1,7 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
+#include <cwctype>
 
 #include <string>
 
@@ -54,6 +55,46 @@ std::wstring LocalAppDataDirectory() {
   return std::wstring(buffer, length);
 }
 
+std::wstring EnvironmentPath(const wchar_t* name) {
+  wchar_t buffer[MAX_PATH];
+  const DWORD length = ::GetEnvironmentVariableW(name, buffer, MAX_PATH);
+  if (length == 0 || length >= MAX_PATH) {
+    return std::wstring();
+  }
+  return std::wstring(buffer, length);
+}
+
+std::wstring Lower(std::wstring value) {
+  for (auto& ch : value) {
+    ch = static_cast<wchar_t>(::towlower(ch));
+  }
+  return value;
+}
+
+bool IsUnderDirectory(const std::wstring& path, const std::wstring& base) {
+  if (base.empty() || path.empty()) return false;
+  const std::wstring normalized_path = Lower(path);
+  std::wstring normalized_base = Lower(base);
+  if (normalized_base.back() != L'\\') normalized_base += L'\\';
+  return normalized_path.compare(0, normalized_base.size(), normalized_base) == 0;
+}
+
+bool IsRunningElevated() {
+  HANDLE token = nullptr;
+  if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token)) {
+    return false;
+  }
+  TOKEN_ELEVATION elevation{};
+  DWORD size = sizeof(elevation);
+  bool elevated = false;
+  if (::GetTokenInformation(token, TokenElevation, &elevation,
+                            sizeof(elevation), &size)) {
+    elevated = elevation.TokenIsElevated != 0;
+  }
+  ::CloseHandle(token);
+  return elevated;
+}
+
 // Браузерный движок поставляется вместе с приложением: Chromium из папки
 // webview2 рядом с .exe. Системный WebView2 при этом не используется.
 void ConfigureEmbeddedWebView2() {
@@ -69,10 +110,19 @@ void ConfigureEmbeddedWebView2() {
                               runtime_directory.c_str());
   }
 
-  // Профиль (куки, кэш, история) по умолчанию живёт рядом с .exe — это делает
-  // сборку переносимой. Если папка только для чтения (Program Files), уводим
-  // профиль в LOCALAPPDATA, иначе движок не сможет запуститься.
-  if (!IsDirectoryWritable(executable_directory)) {
+  // Профиль (куки, кэш, история) для переносимой сборки живёт рядом с .exe.
+  // Для установленной копии (Program Files) и при запуске с правами
+  // администратора пишем в LOCALAPPDATA: иначе движок не сможет создать
+  // или открыть каталог данных.
+  const bool in_program_files =
+      IsUnderDirectory(executable_directory, EnvironmentPath(L"ProgramFiles")) ||
+      IsUnderDirectory(executable_directory, EnvironmentPath(L"ProgramFiles(x86)")) ||
+      IsUnderDirectory(executable_directory, EnvironmentPath(L"ProgramW6432"));
+  const bool use_per_user_profile =
+      in_program_files || !IsDirectoryWritable(executable_directory) ||
+      IsRunningElevated();
+
+  if (use_per_user_profile) {
     const std::wstring local_app_data = LocalAppDataDirectory();
     if (!local_app_data.empty()) {
       const std::wstring profile =

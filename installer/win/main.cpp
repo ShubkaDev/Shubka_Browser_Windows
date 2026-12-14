@@ -532,6 +532,11 @@ void InstallWorker(std::wstring directory) {
   PostStatus(0.97f, L"Регистрация в системе…");
   WriteUninstallRegistry(directory);
 
+  // Старый профиль рядом с .exe (мог появиться при запуске от администратора)
+  // больше не используется — удаляем, чтобы не путать движок.
+  std::error_code profile_error;
+  fs::remove_all(directory + L"\\shubka_browser.exe.WebView2", profile_error);
+
   PostStatus(1.0f, L"Готово");
   PostMessageW(g_hwnd, WM_APP + 3, 0, 0);
 }
@@ -644,9 +649,13 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam,
       if (g_launchAfterInstall) {
         wchar_t buffer[MAX_PATH]{};
         GetWindowTextW(g_edit, buffer, MAX_PATH);
-        std::wstring exe = std::wstring(buffer) + L"\\shubka_browser.exe";
-        ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr,
-                      std::wstring(buffer).c_str(), SW_SHOWNORMAL);
+        std::wstring directory(buffer);
+        std::wstring exe = directory + L"\\shubka_browser.exe";
+        // Запускаем через проводник: он работает от имени пользователя, поэтому
+        // браузер не получит права администратора от установщика.
+        std::wstring command = L"\"" + exe + L"\"";
+        ShellExecuteW(nullptr, L"open", L"explorer.exe", command.c_str(),
+                      directory.c_str(), SW_SHOWNORMAL);
       }
       return 0;
     }
