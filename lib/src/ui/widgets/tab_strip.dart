@@ -57,49 +57,55 @@ class _TabStripState extends State<TabStrip> {
 
     return SizedBox(
       height: 40,
-      child: Row(
+      child: Stack(
         children: [
-          Flexible(
-            child: Listener(
-              onPointerSignal: _onPointerSignal,
-              child: ListView.separated(
-                controller: _scroll,
-                shrinkWrap: true,
-                scrollDirection: Axis.horizontal,
-                itemCount: tabs.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 4),
-                itemBuilder: (context, index) {
-                  return _TabChip(
-                    controller: controller,
-                    index: index,
-                    isActive: index == controller.activeIndex,
-                    duration: duration,
-                    scheme: scheme,
-                    brightness: brightness,
-                  );
-                },
-              ),
-            ),
-          ),
-          const SizedBox(width: 2),
-          Tooltip(
-            message: 'РќРѕРІР°СЏ РІРєР»Р°РґРєР° (Ctrl+T)',
-            child: InkWell(
-              onTap: () => controller.newTab(),
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                width: 32,
-                height: 32,
-                margin: const EdgeInsets.symmetric(horizontal: 2),
-                child: Icon(
-                  Icons.add_rounded,
-                  size: 19,
-                  color: ShubkaDesign.onGlass(brightness, alpha: 0.85),
+          // Зона перетаскивания занимает всю полосу и лежит под вкладками:
+          // свободное место справа тянет окно, а сами вкладки остаются сверху.
+          const Positioned.fill(child: _WindowDragArea()),
+          Row(
+            children: [
+              Flexible(
+                child: Listener(
+                  onPointerSignal: _onPointerSignal,
+                  child: ListView.separated(
+                    controller: _scroll,
+                    shrinkWrap: true,
+                    scrollDirection: Axis.horizontal,
+                    itemCount: tabs.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 4),
+                    itemBuilder: (context, index) {
+                      return _TabChip(
+                        controller: controller,
+                        index: index,
+                        isActive: index == controller.activeIndex,
+                        duration: duration,
+                        scheme: scheme,
+                        brightness: brightness,
+                      );
+                    },
+                  ),
                 ),
               ),
-            ),
+              const SizedBox(width: 2),
+              Tooltip(
+                message: 'Новая вкладка (Ctrl+T)',
+                child: InkWell(
+                  onTap: () => controller.newTab(),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    child: Icon(
+                      Icons.add_rounded,
+                      size: 19,
+                      color: ShubkaDesign.onGlass(brightness, alpha: 0.85),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-          const _WindowDragArea(),
         ],
       ),
     );
@@ -112,17 +118,15 @@ class _WindowDragArea extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
-      child: MouseRegion(
-        cursor: SystemMouseCursors.grab,
-        child: Listener(
-          behavior: HitTestBehavior.opaque,
-          onPointerDown: (event) {
-            if (event.buttons != kPrimaryButton) return;
-            WindowControls.startDrag();
-          },
-          child: const SizedBox.expand(),
-        ),
+    return MouseRegion(
+      cursor: SystemMouseCursors.grab,
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (event) {
+          if (event.buttons != kPrimaryButton) return;
+          WindowControls.startDrag();
+        },
+        child: const SizedBox.expand(),
       ),
     );
   }
@@ -225,7 +229,7 @@ class _TabChipState extends State<_TabChip> {
               ),
               const SizedBox(width: 2),
               Tooltip(
-                message: 'Р—Р°РєСЂС‹С‚СЊ РІРєР»Р°РґРєСѓ',
+                  message: 'Закрыть вкладку',
                 child: InkWell(
                   onTap: () => widget.controller.closeTab(widget.index),
                   borderRadius: BorderRadius.circular(20),

@@ -50,7 +50,7 @@ class ExtensionsService {
       {'path': path},
     );
     if (raw == null) {
-      throw Exception('РќРµ СѓРґР°Р»РѕСЃСЊ Р·Р°РіСЂСѓР·РёС‚СЊ СЂР°СЃС€РёСЂРµРЅРёРµ');
+      throw Exception('Не удалось загрузить расширение');
     }
     return BrowserExtension.fromMap(raw);
   }
@@ -72,7 +72,7 @@ class ExtensionsService {
     final id = extensionIdFrom(input);
     if (id == null) {
       throw const FormatException(
-        'РќРµ СѓРґР°Р»РѕСЃСЊ СЂР°СЃРїРѕР·РЅР°С‚СЊ СЃСЃС‹Р»РєСѓ РёР»Рё ID СЂР°СЃС€РёСЂРµРЅРёСЏ',
+        'Не удалось распознать ссылку или ID расширения',
       );
     }
 
