@@ -158,7 +158,52 @@ bool Win32Window::Create(const std::wstring& title,
 }
 
 bool Win32Window::Show() {
-  return ShowWindow(window_handle_, SW_SHOWNORMAL);
+  // Окно появляется не резко, а плавно: включаем слоистое окно, стартуем
+  // с нулевой прозрачности и доводим её до 100% таймером.
+  const LONG_PTR ex_style = GetWindowLongPtr(window_handle_, GWL_EXSTYLE);
+  SetWindowLongPtr(window_handle_, GWL_EXSTYLE, ex_style | WS_EX_LAYERED);
+  fade_alpha_ = 0;
+  SetLayeredWindowAttributes(window_handle_, 0, static_cast<BYTE>(fade_alpha_),
+                             LWA_ALPHA);
+  const BOOL shown = ShowWindow(window_handle_, SW_SHOWNORMAL);
+  StartFade(true);
+  return shown;
+}
+
+namespace {
+constexpr UINT_PTR kFadeTimerId = 0x5A17;
+constexpr UINT kFadeIntervalMs = 15;
+constexpr int kFadeStep = 22;
+}  // namespace
+
+void Win32Window::StartFade(bool appearing) {
+  if (!window_handle_) {
+    return;
+  }
+  fade_running_ = true;
+  fade_closing_ = !appearing;
+  if (appearing) {
+    fade_alpha_ = 0;
+  }
+  if (fade_timer_ == 0) {
+    fade_timer_ = SetTimer(window_handle_, kFadeTimerId, kFadeIntervalMs, nullptr);
+  }
+  if (fade_timer_ == 0) {
+    // Таймер недоступен — показываем окно сразу, без анимации.
+    fade_running_ = false;
+    SetLayeredWindowAttributes(window_handle_, 0, 255, LWA_ALPHA);
+    if (fade_closing_) {
+      DestroyWindow(window_handle_);
+    }
+  }
+}
+
+void Win32Window::StopFade() {
+  if (fade_timer_ != 0 && window_handle_) {
+    KillTimer(window_handle_, kFadeTimerId);
+  }
+  fade_timer_ = 0;
+  fade_running_ = false;
 }
 
 // static
@@ -187,7 +232,41 @@ Win32Window::MessageHandler(HWND hwnd,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
   switch (message) {
+    case WM_TIMER:
+      if (wparam == kFadeTimerId && fade_running_) {
+        const int target = fade_closing_ ? 0 : 255;
+        if (fade_alpha_ < target) {
+          fade_alpha_ = fade_alpha_ + kFadeStep > target
+                            ? target
+                            : fade_alpha_ + kFadeStep;
+        } else if (fade_alpha_ > target) {
+          fade_alpha_ = fade_alpha_ - kFadeStep < target
+                            ? target
+                            : fade_alpha_ - kFadeStep;
+        }
+        SetLayeredWindowAttributes(window_handle_, 0,
+                                   static_cast<BYTE>(fade_alpha_), LWA_ALPHA);
+        if (fade_alpha_ == target) {
+          StopFade();
+          if (fade_closing_) {
+            DestroyWindow(window_handle_);
+          }
+        }
+        return 0;
+      }
+      break;
+
+    case WM_CLOSE:
+      if (!fade_running_ && window_handle_) {
+        StartFade(false);
+        if (fade_running_) {
+          return 0;
+        }
+      }
+      return 0;
+
     case WM_DESTROY:
+      StopFade();
       window_handle_ = nullptr;
       Destroy();
       if (quit_on_close_) {

@@ -33,10 +33,37 @@ class _WebViewTabState extends State<WebViewTab> {
     'javascript',
     'blob',
     'chrome',
+    'chrome-extension',
   };
 
   BrowserTab get tab => widget.tab;
   BrowserController get controller => widget.controller;
+
+  void _notify(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  /// Chrome Web Store в WebView2 не умеет ставить расширения сам, поэтому
+  /// на странице расширения мы показываем свою кнопку, а установку делаем
+  /// через [BrowserController.installExtensionFromStore].
+  static String? _storeExtensionId(WebUri? url) {
+    if (url == null) return null;
+    if (url.host.toLowerCase() != 'chromewebstore.google.com') return null;
+    final match = RegExp(r'[a-p]{32}').firstMatch(url.path);
+    return match?.group(0);
+  }
+
+  Future<void> _installFromStore(String id) async {
+    try {
+      final name = await controller.installExtensionFromStore(id);
+      _notify('Расширение установлено: $name');
+    } catch (error) {
+      _notify('Не удалось установить расширение: $error');
+    }
+  }
 
   Future<NavigationActionPolicy> _shouldOverrideUrlLoading(
     InAppWebViewController webController,
@@ -46,6 +73,13 @@ class _WebViewTabState extends State<WebViewTab> {
     if (uri == null) return NavigationActionPolicy.CANCEL;
     final scheme = uri.scheme.toLowerCase();
     if (scheme.isEmpty || _internalSchemes.contains(scheme)) {
+      // Кнопка «Установить» в Chrome Web Store ведёт на .crx —
+      // скачиваем его сами и сразу ставим расширение.
+      final extensionId = controller.crxExtensionId(uri.toString());
+      if (extensionId != null) {
+        controller.startExtensionInstall(extensionId);
+        return NavigationActionPolicy.CANCEL;
+      }
       return NavigationActionPolicy.ALLOW;
     }
     try {
@@ -73,6 +107,21 @@ class _WebViewTabState extends State<WebViewTab> {
               onWebViewCreated: (webController) {
                 tab.webController = webController;
                 controller.installScrollNormalizer(webController);
+                webController.addJavaScriptHandler(
+                  handlerName: 'shubkaInstallExtension',
+                  callback: (args) async {
+                    final id = args.isNotEmpty ? '${args.first}'.trim() : '';
+                    if (id.isEmpty) return 'bad-id';
+                    try {
+                      final name = await controller.installExtensionFromStore(id);
+                      _notify('Расширение установлено: $name');
+                      return 'ok';
+                    } catch (error) {
+                      _notify('Не удалось установить расширение: $error');
+                      return 'error';
+                    }
+                  },
+                );
               },
               onLoadStart: (webController, url) {
                 controller.onPageStarted(tab, url);
@@ -81,6 +130,10 @@ class _WebViewTabState extends State<WebViewTab> {
                 await controller.onPageFinished(tab, url);
                 await controller.installLoginSniffer(tab, webController);
                 await controller.applyAdBlock(tab);
+                final storeId = _storeExtensionId(url);
+                if (storeId != null) {
+                  await controller.installStoreHelper(webController, storeId);
+                }
               },
               onProgressChanged: (webController, progress) {
                 controller.onProgress(tab, progress);
@@ -95,11 +148,28 @@ class _WebViewTabState extends State<WebViewTab> {
                 controller.onError(tab, error, request);
               },
               onDownloadStartRequest: (webController, request) {
+                // Chrome Web Store отдаёт .crx как обычную загрузку —
+                // такой файл ставим как расширение, а не сохраняем на диск.
+                final id = controller.crxExtensionId(
+                  request.url.toString(),
+                  suggestedFilename: request.suggestedFilename,
+                  mimeType: request.mimeType,
+                );
+                if (id != null) {
+                  controller.startExtensionInstall(id);
+                  return;
+                }
                 controller.startDownload(request, tab: tab);
               },
               onCreateWindow: (webController, action) async {
                 await controller.onNewWindowRequest(tab, action);
                 return true;
+              },
+              onEnterFullscreen: (webController) {
+                controller.setContentFullscreen(tab, true);
+              },
+              onExitFullscreen: (webController) {
+                controller.setContentFullscreen(tab, false);
               },
             ),
           ),

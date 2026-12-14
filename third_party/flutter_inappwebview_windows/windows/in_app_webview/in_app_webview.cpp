@@ -494,6 +494,27 @@ namespace flutter_inappwebview_plugin
           }).Get(), nullptr));
     }
 
+    // Полноэкранный режим сайта (например, видео на YouTube): сообщаем об этом
+    // во Flutter, чтобы приложение могло скрыть свои панели и развернуться.
+    wil::com_ptr<ICoreWebView2_15> webView15;
+    if (succeededOrLog(webView->QueryInterface(IID_PPV_ARGS(&webView15)))) {
+      failedLog(webView15->add_ContainsFullScreenElementChanged(
+        Callback<ICoreWebView2ContainsFullScreenElementChangedEventHandler>(
+          [this](ICoreWebView2* sender, IUnknown* args) -> HRESULT
+          {
+            wil::com_ptr<ICoreWebView2_15> view15;
+            if (FAILED(sender->QueryInterface(IID_PPV_ARGS(&view15))) || !view15) {
+              return S_OK;
+            }
+            BOOL contains = FALSE;
+            view15->get_ContainsFullScreenElement(&contains);
+            if (channelDelegate) {
+              channelDelegate->onFullscreenChanged(contains != FALSE);
+            }
+            return S_OK;
+          }).Get(), nullptr));
+    }
+
     failedLog(webView->add_NavigationStarting(
       Callback<ICoreWebView2NavigationStartingEventHandler>(
         [this](ICoreWebView2* sender, ICoreWebView2NavigationStartingEventArgs* args)

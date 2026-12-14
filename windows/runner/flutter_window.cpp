@@ -39,10 +39,46 @@ void FlutterWindow::RegisterWindowChannel() {
       ShowWindow(hwnd, SW_RESTORE);
       result->Success();
     } else if (method == "close") {
-      if (flutter_controller_) {
-        flutter_controller_ = nullptr;
-      }
+      // Контроллер не обнуляем: окно успевает плавно погаснуть с последним кадром.
       PostMessage(hwnd, WM_CLOSE, 0, 0);
+      result->Success();
+    } else if (method == "setFullscreen") {
+      bool fullscreen = false;
+      if (const auto* value = std::get_if<bool>(call.arguments())) {
+        fullscreen = *value;
+      }
+      static bool saved = false;
+      static WINDOWPLACEMENT placement{};
+      static LONG_PTR saved_style = 0;
+
+      if (fullscreen) {
+        if (!saved) {
+          placement.length = sizeof(WINDOWPLACEMENT);
+          GetWindowPlacement(hwnd, &placement);
+          saved_style = GetWindowLongPtr(hwnd, GWL_STYLE);
+          saved = true;
+        }
+        MONITORINFO info{};
+        info.cbSize = sizeof(MONITORINFO);
+        GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info);
+        SetWindowLongPtr(hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+        SetWindowPos(hwnd, HWND_TOP, info.rcMonitor.left, info.rcMonitor.top,
+                     info.rcMonitor.right - info.rcMonitor.left,
+                     info.rcMonitor.bottom - info.rcMonitor.top,
+                     SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+      } else {
+        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        if (saved) {
+          SetWindowLongPtr(hwnd, GWL_STYLE, saved_style);
+          SetWindowPlacement(hwnd, &placement);
+          SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                       SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+          saved = false;
+        }
+      }
       result->Success();
     } else if (method == "startDrag") {
       ReleaseCapture();

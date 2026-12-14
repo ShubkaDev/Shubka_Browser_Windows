@@ -3,6 +3,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../design.dart';
@@ -13,6 +14,7 @@ import '../models/vault_entry.dart';
 import '../state/browser_controller.dart';
 import '../state/vault_controller.dart';
 import '../services/system_actions.dart';
+import '../services/extensions_service.dart';
 import '../services/window_controls.dart';
 import 'navigation.dart';
 import 'pages/bookmarks_page.dart';
@@ -25,6 +27,7 @@ import 'pages/vault_page.dart';
 import 'tabs_overview.dart';
 import 'widgets/address_bar.dart';
 import 'widgets/download_ticker.dart';
+import 'widgets/extension_icon.dart';
 import 'widgets/glass_panel.dart';
 import 'widgets/side_rail.dart';
 import 'widgets/tab_strip.dart';
@@ -46,6 +49,8 @@ class BrowserPage extends StatefulWidget {
 }
 
 class _BrowserPageState extends State<BrowserPage> with WidgetsBindingObserver {
+  /// Расширение, чьё всплывающее окно сейчас открыто под иконкой.
+  BrowserExtension? _extensionPopup;
   final GlobalKey<AddressBarState> _addressKey = GlobalKey<AddressBarState>();
 
   BrowserController get controller => widget.controller;
@@ -74,6 +79,20 @@ class _BrowserPageState extends State<BrowserPage> with WidgetsBindingObserver {
   void _cycleTab() {
     if (controller.tabs.length < 2) return;
     controller.selectTab((controller.activeIndex + 1) % controller.tabs.length);
+  }
+
+  /// Esc сначала выходит из полноэкранного видео, иначе останавливает загрузку.
+  void _handleEscape() {
+    if (_extensionPopup != null) {
+      setState(() => _extensionPopup = null);
+      return;
+    }
+    final tab = controller.activeTab;
+    if (tab != null && tab.contentFullscreen) {
+      controller.exitContentFullscreen();
+      return;
+    }
+    controller.stopLoading();
   }
 
   Future<void> _handleBack() async {
@@ -457,8 +476,7 @@ class _BrowserPageState extends State<BrowserPage> with WidgetsBindingObserver {
                     controller.goBack,
                 const SingleActivator(LogicalKeyboardKey.arrowRight, alt: true):
                     controller.goForward,
-                const SingleActivator(LogicalKeyboardKey.escape):
-                    controller.stopLoading,
+                const SingleActivator(LogicalKeyboardKey.escape): _handleEscape,
               },
               child: Focus(
                 autofocus: true,
@@ -690,7 +708,7 @@ if (isDesktop)
           controller.goBack,
       const SingleActivator(LogicalKeyboardKey.arrowRight, alt: true):
           controller.goForward,
-      const SingleActivator(LogicalKeyboardKey.escape): controller.stopLoading,
+      const SingleActivator(LogicalKeyboardKey.escape): _handleEscape,
       const SingleActivator(LogicalKeyboardKey.equal, control: true):
           controller.zoomIn,
       const SingleActivator(LogicalKeyboardKey.minus, control: true):
@@ -744,6 +762,7 @@ if (isDesktop)
       animation: controller,
       builder: (context, _) {
         final tab = controller.activeTab;
+        final contentFullscreen = tab?.contentFullscreen ?? false;
         return PopScope(
           canPop: false,
           onPopInvokedWithResult: (didPop, result) {
@@ -758,37 +777,56 @@ if (isDesktop)
                 autofocus: true,
                 child: SafeArea(
                   bottom: false,
-                  child: Column(
+                  child: Stack(
                     children: [
-                      _buildDesktopTabBar(context),
-                      _buildDesktopToolbar(context, tab),
-                      if (tab?.isLoading ?? false)
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: LinearProgressIndicator(
-                            value: (tab?.progress ?? 0) > 0 &&
-                                    (tab?.progress ?? 0) < 1
-                                ? tab!.progress
-                                : null,
-                            minHeight: 2,
-                          ),
+                      Column(
+                        children: [
+                      // Панели не удаляем из дерева, а скрываем: иначе WebView
+                      // пересоздаётся и страница перезагружается.
+                      Visibility(
+                        visible: !contentFullscreen,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildDesktopTabBar(context),
+                            _buildDesktopToolbar(context, tab),
+                            if (tab?.isLoading ?? false)
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(4),
+                                child: LinearProgressIndicator(
+                                  value: (tab?.progress ?? 0) > 0 &&
+                                          (tab?.progress ?? 0) < 1
+                                      ? tab!.progress
+                                      : null,
+                                  minHeight: 2,
+                                ),
+                              ),
+                          ],
                         ),
+                      ),
                       Expanded(
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            SideRail(
-                              controller: controller,
-                              vault: widget.vault,
-                              onOpenMenu: _showMainMenu,
+                            Visibility(
+                              visible: !contentFullscreen,
+                              child: SideRail(
+                                controller: controller,
+                                vault: widget.vault,
+                                onOpenMenu: _showMainMenu,
+                              ),
                             ),
                             Expanded(
                               child: ClipRRect(
-                                borderRadius: BorderRadius.only(
-                                  topLeft: Radius.circular(
-                                    (tab?.showStartPage ?? true) ? 0 : ShubkaDesign.rLg,
-                                  ),
-                                ),
+                                borderRadius: contentFullscreen
+                                    ? BorderRadius.zero
+                                    : BorderRadius.only(
+                                        topLeft: Radius.circular(
+                                          (tab?.showStartPage ?? true)
+                                              ? 0
+                                              : ShubkaDesign.rLg,
+                                        ),
+                                      ),
                                 child: IndexedStack(
                                   index: controller.activeIndex,
                                   children: [
@@ -801,13 +839,29 @@ if (isDesktop)
                           ],
                         ),
                       ),
-                      if (!controller.credentialsHandled &&
-                          controller.pendingCredentials != null)
-                        _SaveLoginPrompt(
-                          controller: controller,
-                          vault: widget.vault,
+                      Visibility(
+                        visible: !contentFullscreen,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (!controller.credentialsHandled &&
+                                controller.pendingCredentials != null)
+                              _SaveLoginPrompt(
+                                controller: controller,
+                                vault: widget.vault,
+                              ),
+                            DownloadTicker(controller: controller),
+                          ],
                         ),
-                      DownloadTicker(controller: controller),
+                      ),
+                    ],
+                  ),
+                      if (_extensionPopup != null)
+                        Positioned(
+                          top: 96,
+                          right: 16,
+                          child: _extensionPopupPanel(_extensionPopup!),
+                        ),
                     ],
                   ),
                 ),
@@ -816,6 +870,76 @@ if (isDesktop)
           ),
         );
       },
+    );
+  }
+
+  /// Всплывающее окно расширения под иконкой — как в обычном браузере.
+  Widget _extensionPopupPanel(BrowserExtension extension) {
+    final brightness = Theme.of(context).brightness;
+    final popupFile =
+        '${extension.folderPath}${Platform.pathSeparator}'
+        '${extension.popupPath!.replaceAll('/', Platform.pathSeparator)}';
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        width: 380,
+        height: 520,
+        decoration: BoxDecoration(
+          color: brightness == Brightness.dark
+              ? const Color(0xFF1B1730)
+              : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: const [
+            BoxShadow(color: Color(0x66000000), blurRadius: 28, offset: Offset(0, 12)),
+          ],
+          border: Border.all(
+            color: ShubkaDesign.onGlass(brightness, alpha: 0.16),
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            Container(
+              height: 40,
+              padding: const EdgeInsets.only(left: 10, right: 4),
+              color: ShubkaDesign.onGlass(brightness, alpha: 0.06),
+              child: Row(
+                children: [
+                  ExtensionIcon(extension: extension, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      extension.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Закрыть',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(() => _extensionPopup = null),
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: InAppWebView(
+                key: ValueKey('ext-popup-${extension.id}'),
+                initialUrlRequest: URLRequest(url: WebUri(Uri.file(popupFile).toString())),
+                initialSettings: InAppWebViewSettings(
+                  javaScriptEnabled: true,
+                  isInspectable: false,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -921,6 +1045,55 @@ if (isDesktop)
             ),
           ),
           const SizedBox(width: 8),
+          for (final extension in controller.pinnedExtensions) ...[
+            // WebView2 не умеет открывать всплывающие окна расширений,
+            // поэтому по клику показываем меню действий с иконкой.
+            MenuAnchor(
+              menuChildren: [
+                MenuItemButton(
+                  onPressed: () => controller.toggleExtensionPin(extension.id),
+                  child: const Text('Открепить от панели'),
+                ),
+                MenuItemButton(
+                  onPressed: () async {
+                    await controller.removeExtension(extension.id);
+                  },
+                  child: const Text('Удалить расширение'),
+                ),
+                MenuItemButton(
+                  onPressed: () => controller.openInternalPage('extensions'),
+                  child: const Text('Все расширения'),
+                ),
+              ],
+              builder: (context, menu, child) {
+                return Tooltip(
+                  message: extension.name,
+                  child: InkWell(
+                    onTap: () {
+                      if (extension.popupPath != null &&
+                          extension.folderPath != null) {
+                        setState(() {
+                          _extensionPopup = _extensionPopup?.id == extension.id
+                              ? null
+                              : extension;
+                        });
+                        return;
+                      }
+                      menu.isOpen ? menu.close() : menu.open();
+                    },
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      margin: const EdgeInsets.symmetric(horizontal: 1),
+                      alignment: Alignment.center,
+                      child: ExtensionIcon(extension: extension, size: 18),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
           IconButton(
             tooltip: 'Загрузки',
             visualDensity: VisualDensity.compact,

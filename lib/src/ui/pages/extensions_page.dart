@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../design.dart';
 import '../../services/extensions_service.dart';
 import '../../state/browser_controller.dart';
+import '../widgets/extension_icon.dart';
 import '../widgets/glass_panel.dart';
 
 class ExtensionsPage extends StatefulWidget {
@@ -28,20 +29,42 @@ class _ExtensionsPageState extends State<ExtensionsPage> {
   @override
   void initState() {
     super.initState();
+    widget.controller.addListener(_onControllerChanged);
     _load();
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _store.dispose();
     _folder.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
+  /// Установка «с сайта магазина» проходит мимо этой страницы — подхватываем
+  /// готовый список из контроллера, чтобы расширение сразу появилось.
+  void _onControllerChanged() {
+    if (!mounted) return;
+    final items = widget.controller.installedExtensions;
+    if (items.isEmpty) return;
+    final same = items.length == _items.length &&
+        items.every(
+          (item) => _items.any((old) => old.id == item.id),
+        );
+    if (same) return;
+    setState(() {
+      _items = items;
+      _loading = false;
+      _error = null;
+    });
+  }
+
+  Future<void> _load({int attempt = 0}) async {
     setState(() => _loading = true);
     try {
       final items = await ExtensionsService.list();
+      // Держим контроллер в курсе: по его списку рисуются закреплённые иконки.
+      await widget.controller.refreshExtensions();
       if (!mounted) return;
       setState(() {
         _items = items;
@@ -49,6 +72,13 @@ class _ExtensionsPageState extends State<ExtensionsPage> {
         _error = null;
       });
     } catch (error) {
+      // Движок WebView2 готов не сразу после запуска: пробуем ещё несколько
+      // раз, иначе список выглядит пустым при первой отрисовке страницы.
+      if (attempt < 5) {
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        if (!mounted) return;
+        return _load(attempt: attempt + 1);
+      }
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -73,17 +103,11 @@ class _ExtensionsPageState extends State<ExtensionsPage> {
       _progress = 0;
     });
     try {
-      final folder = await ExtensionsService.installFromStore(
-        input,
-        onProgress: (value) {
-          if (mounted) setState(() => _progress = value);
-        },
-      );
-      final extension = await ExtensionsService.addFromFolder(folder);
+      final name = await widget.controller.installExtensionFromStore(input);
       _store.clear();
       await _load();
       if (!mounted) return;
-      setState(() => _notice = 'Установлено: ${extension.name}');
+      setState(() => _notice = 'Установлено: $name');
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = '$error');
@@ -119,6 +143,7 @@ class _ExtensionsPageState extends State<ExtensionsPage> {
     try {
       await ExtensionsService.remove(item.id);
       await _load();
+      await widget.controller.refreshExtensions();
       _notify('Расширение удалено');
     } catch (error) {
       _notify('Не удалось удалить: $error');
@@ -286,7 +311,7 @@ class _ExtensionsPageState extends State<ExtensionsPage> {
                           ..._items.map(
                             (item) => ListTile(
                               contentPadding: EdgeInsets.zero,
-                              leading: const Icon(Icons.extension_rounded),
+                              leading: ExtensionIcon(extension: item, size: 26),
                               title: Text(
                                 item.name.isEmpty ? item.id : item.name,
                                 maxLines: 1,
@@ -301,15 +326,28 @@ class _ExtensionsPageState extends State<ExtensionsPage> {
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Text(
-                                    item.enabled ? 'включено' : 'выключено',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: item.enabled
+                                  IconButton(
+                                    tooltip: widget.controller
+                                            .isExtensionPinned(item.id)
+                                        ? 'Открепить от панели'
+                                        : 'Закрепить на панели (до 5)',
+                                    onPressed: () async {
+                                      await widget.controller
+                                          .toggleExtensionPin(item.id);
+                                      if (mounted) setState(() {});
+                                    },
+                                    icon: Icon(
+                                      widget.controller
+                                              .isExtensionPinned(item.id)
+                                          ? Icons.push_pin_rounded
+                                          : Icons.push_pin_outlined,
+                                      size: 19,
+                                      color: widget.controller
+                                              .isExtensionPinned(item.id)
                                           ? Theme.of(context).colorScheme.primary
                                           : ShubkaDesign.onGlass(
                                               brightness,
-                                              alpha: 0.5,
+                                              alpha: 0.55,
                                             ),
                                     ),
                                   ),

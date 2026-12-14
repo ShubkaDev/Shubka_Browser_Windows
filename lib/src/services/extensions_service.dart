@@ -1,4 +1,5 @@
-﻿import 'dart:io';
+﻿import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -11,17 +12,47 @@ class BrowserExtension {
     required this.id,
     required this.name,
     required this.enabled,
+    this.iconPath,
+    this.popupPath,
+    this.folderPath,
   });
 
   final String id;
   final String name;
   final bool enabled;
 
+  /// Полный путь к иконке из манифеста (если она есть в архиве).
+  final String? iconPath;
+
+  /// Страница расширения (popup/options) относительно его папки.
+  final String? popupPath;
+
+  /// Папка с распакованным расширением на диске.
+  final String? folderPath;
+
   factory BrowserExtension.fromMap(Map<dynamic, dynamic> map) {
     return BrowserExtension(
       id: map['id'] as String? ?? '',
       name: map['name'] as String? ?? '',
       enabled: map['enabled'] as bool? ?? true,
+      iconPath: map['iconPath'] as String?,
+      popupPath: map['popupPath'] as String?,
+      folderPath: map['folderPath'] as String?,
+    );
+  }
+
+  BrowserExtension copyWith({
+    String? iconPath,
+    String? popupPath,
+    String? folderPath,
+  }) {
+    return BrowserExtension(
+      id: id,
+      name: name,
+      enabled: enabled,
+      iconPath: iconPath ?? this.iconPath,
+      popupPath: popupPath ?? this.popupPath,
+      folderPath: folderPath ?? this.folderPath,
     );
   }
 }
@@ -38,10 +69,112 @@ class ExtensionsService {
 
   static Future<List<BrowserExtension>> list() async {
     final raw = await _channel.invokeMethod<List<dynamic>>('list') ?? const [];
-    return raw
+    final items = raw
         .whereType<Map<dynamic, dynamic>>()
         .map(BrowserExtension.fromMap)
         .toList();
+    final root = await _extensionsDirectory();
+    return items.map((item) => _withManifestInfo(item, root)).toList();
+  }
+
+  static BrowserExtension _withManifestInfo(
+    BrowserExtension extension,
+    Directory root,
+  ) {
+    var dir = Directory(
+      '${root.path}${Platform.pathSeparator}${extension.id}',
+    );
+    if (!dir.existsSync()) {
+      // Старые установки названы id из магазина: находим папку по имени
+      // расширения и переименовываем под id, который выдал WebView2.
+      final found = _findFolderByName(root, extension.name);
+      if (found == null) return extension;
+      final target = Directory(
+        '${root.path}${Platform.pathSeparator}${extension.id}',
+      );
+      try {
+        found.renameSync(target.path);
+        dir = target;
+      } catch (_) {
+        dir = found;
+      }
+    }
+    final manifest = _readManifest(dir);
+    if (manifest == null) return extension;
+    return extension.copyWith(
+      iconPath: _iconFromManifest(dir, manifest),
+      popupPath: _popupFromManifest(manifest),
+      folderPath: dir.path,
+    );
+  }
+
+  static Directory? _findFolderByName(Directory root, String name) {
+    if (name.isEmpty) return null;
+    for (final entity in root.listSync().whereType<Directory>()) {
+      final manifest = _readManifest(entity);
+      if (manifest == null) continue;
+      if ('${manifest['name'] ?? ''}'.trim() == name.trim()) return entity;
+    }
+    return null;
+  }
+
+  static Map<String, dynamic>? _readManifest(Directory dir) {
+    final file = File('${dir.path}${Platform.pathSeparator}manifest.json');
+    if (!file.existsSync()) return null;
+    try {
+      final decoded = jsonDecode(file.readAsStringSync());
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String? _iconFromManifest(
+    Directory dir,
+    Map<String, dynamic> manifest,
+  ) {
+    final candidates = <String>[];
+    final icons = manifest['icons'];
+    if (icons is Map) {
+      final entries = icons.entries.toList()
+        ..sort((a, b) => (int.tryParse('${a.key}') ?? 0)
+            .compareTo(int.tryParse('${b.key}') ?? 0));
+      for (final entry in entries.reversed) {
+        final value = entry.value;
+        if (value is String) candidates.add(value);
+      }
+    }
+    final action = manifest['action'] ?? manifest['browser_action'];
+    if (action is Map) {
+      final icon = action['default_icon'];
+      if (icon is String) {
+        candidates.add(icon);
+      } else if (icon is Map) {
+        for (final value in icon.values) {
+          if (value is String) candidates.add(value);
+        }
+      }
+    }
+    for (final candidate in candidates) {
+      final path = '${dir.path}${Platform.pathSeparator}'
+          '${candidate.replaceAll('/', Platform.pathSeparator)}';
+      if (File(path).existsSync()) return path;
+    }
+    return null;
+  }
+
+  static String? _popupFromManifest(Map<String, dynamic> manifest) {
+    final action = manifest['action'] ?? manifest['browser_action'];
+    if (action is Map && action['default_popup'] is String) {
+      return action['default_popup'] as String;
+    }
+    final optionsUi = manifest['options_ui'];
+    if (optionsUi is Map && optionsUi['page'] is String) {
+      return optionsUi['page'] as String;
+    }
+    final optionsPage = manifest['options_page'];
+    if (optionsPage is String) return optionsPage;
+    return null;
   }
 
   static Future<BrowserExtension> addFromFolder(String path) async {
@@ -57,6 +190,42 @@ class ExtensionsService {
 
   static Future<void> remove(String id) =>
       _channel.invokeMethod('remove', {'id': id});
+
+  /// Переименовывает распакованную папку под ID, который выдал WebView2:
+  /// по этой папке ищутся иконка и страница расширения.
+  static Future<void> adoptFolder(String folder, String extensionId) async {
+    if (extensionId.isEmpty) return;
+    final root = await _extensionsDirectory();
+    final target = Directory(
+      '${root.path}${Platform.pathSeparator}$extensionId',
+    );
+    final source = Directory(folder);
+    if (!source.existsSync()) return;
+    if (source.path.toLowerCase() == target.path.toLowerCase()) return;
+    if (target.existsSync()) {
+      target.deleteSync(recursive: true);
+    }
+    try {
+      source.renameSync(target.path);
+    } catch (_) {
+      // Папку могли занять — просто копируем содержимое.
+      _extractZipDir(source, target);
+    }
+  }
+
+  static void _extractZipDir(Directory source, Directory target) {
+    target.createSync(recursive: true);
+    for (final entity in source.listSync(recursive: true)) {
+      final relative = entity.path.substring(source.path.length + 1);
+      final destination = '${target.path}${Platform.pathSeparator}$relative';
+      if (entity is Directory) {
+        Directory(destination).createSync(recursive: true);
+      } else if (entity is File) {
+        File(destination).parent.createSync(recursive: true);
+        entity.copySync(destination);
+      }
+    }
+  }
 
   static String? extensionIdFrom(String input) {
     final text = input.trim();
@@ -95,7 +264,7 @@ class ExtensionsService {
 
     final bytes = Uint8List.fromList(response.data ?? const <int>[]);
     if (bytes.length < 16) {
-      throw Exception('РњР°РіР°Р·РёРЅ РІРµСЂРЅСѓР» РїСѓСЃС‚РѕР№ С„Р°Р№Р» СЂР°СЃС€РёСЂРµРЅРёСЏ');
+      throw Exception('Магазин вернул пустой файл расширения');
     }
 
     final zipBytes = _stripCrxHeader(bytes);
@@ -108,7 +277,7 @@ class ExtensionsService {
 
     final extensionRoot = _manifestRoot(target);
     if (extensionRoot == null) {
-      throw Exception('Р’ Р°СЂС…РёРІРµ РЅРµС‚ manifest.json');
+      throw Exception('В архиве нет manifest.json');
     }
     return extensionRoot.path;
   }

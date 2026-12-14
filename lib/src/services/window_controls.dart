@@ -37,4 +37,14 @@ class WindowControls {
     if (!Platform.isWindows) return;
     await _channel.invokeMethod('startDrag');
   }
+
+  /// Полноэкранный режим окна (для видео на весь экран).
+  static Future<void> setFullscreen(bool enabled) async {
+    if (!Platform.isWindows) return;
+    try {
+      await _channel.invokeMethod('setFullscreen', enabled);
+    } catch (_) {
+      // канал недоступен — просто игнорируем
+    }
+  }
 }

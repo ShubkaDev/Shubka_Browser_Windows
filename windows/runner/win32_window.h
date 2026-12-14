@@ -97,6 +97,14 @@ class Win32Window {
 
   // window handle for hosted content.
   HWND child_content_ = nullptr;
+
+  // Плавное появление/скрытие окна.
+  void StartFade(bool appearing);
+  void StopFade();
+  bool fade_running_ = false;
+  bool fade_closing_ = false;
+  int fade_alpha_ = 0;
+  UINT_PTR fade_timer_ = 0;
 };
 
 #endif  // RUNNER_WIN32_WINDOW_H_

@@ -29,6 +29,8 @@ class _ShubkaAppState extends State<ShubkaApp> {
   Object? _error;
   bool _showOnboarding = false;
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
+  final GlobalKey<ScaffoldMessengerState> _messengerKey =
+      GlobalKey<ScaffoldMessengerState>();
 
   @override
   void initState() {
@@ -42,6 +44,11 @@ class _ShubkaAppState extends State<ShubkaApp> {
       final store = await PrefsStore.open();
       final controller = BrowserController(store);
       await controller.init();
+      BrowserController.onUserMessage = (message) {
+        _messengerKey.currentState?.showSnackBar(
+          SnackBar(content: Text(message)),
+        );
+      };
       SystemActions.init();
       SystemActions.onOpenUrl = (url) => unawaited(controller.navigate(url));
       final launchUrl = await SystemActions.takeLaunchUrl();
@@ -90,6 +97,7 @@ class _ShubkaAppState extends State<ShubkaApp> {
           debugShowCheckedModeBanner: false,
           title: 'Shubka Browser',
           navigatorKey: _navKey,
+          scaffoldMessengerKey: _messengerKey,
           theme: buildShubkaTheme(Brightness.light, settings.accent),
           darkTheme: buildShubkaTheme(Brightness.dark, settings.accent),
           themeMode: settings.themeMode,

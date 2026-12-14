@@ -70,7 +70,8 @@ namespace flutter_inappwebview_plugin
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
     void onLoadStart(const std::optional<std::string>& url) const;
-    void onLoadStop(const std::optional<std::string>& url) const; 
+    void onLoadStop(const std::optional<std::string>& url) const;
+    void onFullscreenChanged(bool is_fullscreen) const; 
     void onDownloadStartRequest(const std::optional<std::string>& url,
       const std::optional<std::string>& suggestedFilename,
       const std::optional<std::string>& mimeType,

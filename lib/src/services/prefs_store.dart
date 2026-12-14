@@ -23,6 +23,7 @@ class PrefsStore {
   static const String _readingKey = 'shubka.reading.v1';
   static const String _collectionsKey = 'shubka.collections.v1';
   static const String _shortcutsKey = 'shubka.shortcuts.v1';
+  static const String _pinnedExtensionsKey = 'shubka.pinnedExtensions.v1';
 
   static Future<PrefsStore> open() async {
     final prefs = await SharedPreferences.getInstance();
@@ -108,6 +109,21 @@ class PrefsStore {
 
   List<TileShortcut> loadShortcuts() =>
       _readList(_shortcutsKey).map(TileShortcut.fromJson).toList();
+
+  List<String> loadPinnedExtensions() {
+    final raw = _prefs.getString(_pinnedExtensionsKey);
+    if (raw == null) return <String>[];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) return decoded.whereType<String>().toList();
+    } catch (_) {
+      // повреждённые данные — начинаем с пустого списка
+    }
+    return <String>[];
+  }
+
+  Future<void> savePinnedExtensions(List<String> ids) =>
+      _prefs.setString(_pinnedExtensionsKey, jsonEncode(ids));
 
   Future<void> saveShortcuts(List<TileShortcut> shortcuts) => _prefs.setString(
         _shortcutsKey,

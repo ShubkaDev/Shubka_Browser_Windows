@@ -21,6 +21,10 @@ class BrowserTab {
   int adBlocked = 0;
   double zoom = 1.0;
 
+  /// Сайт открыл что-то на весь экран (видео YouTube и т. п.):
+  /// приложение прячет свои панели и разворачивает окно.
+  bool contentFullscreen = false;
+
   InAppWebViewController? webController;
 
   bool get isFresh => url.isEmpty && webController == null;

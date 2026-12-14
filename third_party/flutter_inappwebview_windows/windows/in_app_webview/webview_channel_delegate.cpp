@@ -311,6 +311,14 @@ namespace flutter_inappwebview_plugin
     channel->InvokeMethod("onLoadStop", std::move(arguments));
   }
 
+  void WebViewChannelDelegate::onFullscreenChanged(bool is_fullscreen) const
+  {
+    if (!channel) {
+      return;
+    }
+    channel->InvokeMethod(is_fullscreen ? "onEnterFullscreen" : "onExitFullscreen", nullptr);
+  }
+
   void WebViewChannelDelegate::onDownloadStartRequest(const std::optional<std::string>& url,
     const std::optional<std::string>& suggestedFilename,
     const std::optional<std::string>& mimeType,

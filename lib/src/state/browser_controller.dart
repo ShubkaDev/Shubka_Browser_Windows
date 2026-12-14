@@ -17,11 +17,18 @@ import '../models/library_items.dart';
 import '../models/tile_shortcut.dart';
 import '../models/url_utils.dart';
 import '../services/article_reader.dart';
+import '../services/extensions_service.dart';
 import '../services/prefs_store.dart';
 import '../services/download_notifications.dart';
+import '../services/window_controls.dart';
 
 class BrowserController extends ChangeNotifier {
   BrowserController(this._store);
+
+  /// Показывает сообщение пользователю (снекбар в приложении).
+  static void Function(String message)? onUserMessage;
+
+  static void _say(String message) => onUserMessage?.call(message);
 
   final PrefsStore _store;
   final Dio _dio = Dio();
@@ -119,6 +126,90 @@ class BrowserController extends ChangeNotifier {
     ready = true;
     notifyListeners();
     unawaited(_pruneDownloads());
+    pinnedExtensionIds
+      ..clear()
+      ..addAll(_store.loadPinnedExtensions());
+    unawaited(refreshExtensions());
+  }
+
+  // ------------------------------------------------------------ расширения
+
+  static const int maxPinnedExtensions = 5;
+
+  List<BrowserExtension> installedExtensions = const [];
+
+  /// ID закреплённых расширений — их иконки показываются в тулбаре.
+  final List<String> pinnedExtensionIds = <String>[];
+
+  List<BrowserExtension> get pinnedExtensions => pinnedExtensionIds
+      .map((id) {
+        for (final extension in installedExtensions) {
+          if (extension.id == id) return extension;
+        }
+        return null;
+      })
+      .whereType<BrowserExtension>()
+      .take(maxPinnedExtensions)
+      .toList();
+
+  bool isExtensionPinned(String id) => pinnedExtensionIds.contains(id);
+
+  Future<void> refreshExtensions() async {
+    var loaded = false;
+    try {
+      installedExtensions = await ExtensionsService.list();
+      loaded = true;
+    } catch (_) {
+      // Движок ещё не готов: список не трогаем и закрепления не чистим.
+      return;
+    }
+    if (loaded) {
+      final known = installedExtensions.map((item) => item.id).toSet();
+      final before = pinnedExtensionIds.length;
+      pinnedExtensionIds.removeWhere((id) => !known.contains(id));
+      if (pinnedExtensionIds.length != before) {
+        await _store.savePinnedExtensions(pinnedExtensionIds);
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<void> toggleExtensionPin(String id) async {
+    if (!pinnedExtensionIds.remove(id)) {
+      if (pinnedExtensionIds.length >= maxPinnedExtensions) {
+        _say('Можно закрепить не больше $maxPinnedExtensions расширений');
+        return;
+      }
+      pinnedExtensionIds.add(id);
+    }
+    await _store.savePinnedExtensions(pinnedExtensionIds);
+    notifyListeners();
+  }
+
+  /// Удаляет расширение и убирает его из закреплённых.
+  Future<void> removeExtension(String id) async {
+    await ExtensionsService.remove(id);
+    pinnedExtensionIds.remove(id);
+    await _store.savePinnedExtensions(pinnedExtensionIds);
+    await refreshExtensions();
+    _say('Расширение удалено');
+  }
+
+  /// Открывает страницу расширения (popup или настройки) отдельной вкладкой.
+  Future<void> openExtensionPage(BrowserExtension extension) async {
+    final page = extension.popupPath;
+    if (page == null || page.isEmpty) {
+      _say('У расширения «${extension.name}» нет всплывающего окна');
+      openInternalPage('extensions');
+      return;
+    }
+    final url = 'chrome-extension://${extension.id}/$page';
+    final index = tabs.indexWhere((tab) => tab.url == url);
+    if (index >= 0) {
+      selectTab(index);
+      return;
+    }
+    newTab(url: url);
   }
 
   BrowserTab _createTab({String url = '', bool isPrivate = false}) {
@@ -214,17 +305,70 @@ class BrowserController extends ChangeNotifier {
 
   Future<void> goBack() async {
     final tab = activeTab;
-    if (tab?.webController == null) return;
-    if (await tab!.webController!.canGoBack()) {
-      await tab.webController!.goBack();
+    final controller = tab?.webController;
+    if (tab == null || controller == null) return;
+    try {
+      if (await controller.canGoBack()) {
+        await controller.goBack();
+      }
+    } catch (_) {
+      // история недоступна — остаёмся на месте
+    }
+    await _syncHistoryFlags(tab);
+  }
+
+  Future<void> goForward() async {    final tab = activeTab;
+    final controller = tab?.webController;
+    if (tab == null || controller == null) return;
+    try {
+      if (await controller.canGoForward()) {
+        await controller.goForward();
+      }
+    } catch (_) {
+      // история недоступна — остаёмся на месте
+    }
+    await _syncHistoryFlags(tab);
+  }
+
+  /// Обновляет доступность «Назад/Вперёд»: история меняется и без полной
+  /// загрузки страницы (магазин расширений, SPA, редиректы).
+  Future<void> _syncHistoryFlags(BrowserTab tab) async {
+    final controller = tab.webController;
+    if (controller == null) return;
+    try {
+      final back = await controller.canGoBack();
+      final forward = await controller.canGoForward();
+      if (tab.canGoBack != back || tab.canGoForward != forward) {
+        tab.canGoBack = back;
+        tab.canGoForward = forward;
+        notifyListeners();
+      }
+    } catch (_) {
+      // webview мог быть уничтожен
     }
   }
 
-  Future<void> goForward() async {
+  /// Сайт вошёл в полноэкранный режим (видео YouTube и т. п.).
+  void setContentFullscreen(BrowserTab tab, bool value) {
+    if (tab.contentFullscreen == value) return;
+    tab.contentFullscreen = value;
+    notifyListeners();
+    unawaited(WindowControls.setFullscreen(value));
+  }
+
+  /// Выход из полноэкранного режима сайта (Esc или кнопка в приложении).
+  void exitContentFullscreen() {
     final tab = activeTab;
-    if (tab?.webController == null) return;
-    if (await tab!.webController!.canGoForward()) {
-      await tab.webController!.goForward();
+    if (tab == null || !tab.contentFullscreen) return;
+    tab.contentFullscreen = false;
+    notifyListeners();
+    unawaited(WindowControls.setFullscreen(false));
+    final web = tab.webController;
+    if (web != null) {
+      unawaited(web.evaluateJavascript(
+        source: 'if (document.exitFullscreen && document.fullscreenElement) '
+            'document.exitFullscreen();',
+      ));
     }
   }
 
@@ -278,6 +422,7 @@ class BrowserController extends ChangeNotifier {
     tab.errorDescription = null;
     if (url != null) tab.url = url.toString();
     notifyListeners();
+    unawaited(_syncHistoryFlags(tab));
   }
 
   Future<void> onPageFinished(BrowserTab tab, WebUri? url) async {
@@ -388,6 +533,7 @@ class BrowserController extends ChangeNotifier {
     tab.url = url.toString();
     tab.errorMessage = null;
     notifyListeners();
+    unawaited(_syncHistoryFlags(tab));
   }
 
   /// Подключает JS-сниффер авторизации: перехватывает отправку формы с
@@ -691,18 +837,8 @@ class BrowserController extends ChangeNotifier {
     notifyListeners();
     await _store.saveDownloads(downloads);
 
-    // Переход на файл отменён — возвращаем вкладку на предыдущую страницу,
-    // чтобы вместо ошибки загрузки остался сайт.
-    final webController = tab?.webController;
-    if (webController != null) {
-      try {
-        if (await webController.canGoBack()) {
-          await webController.goBack();
-        }
-      } catch (_) {
-        // страница могла быть закрыта — не критично
-      }
-    }
+    // Назад после загрузки не возвращаем: на сайтах вроде Chrome Web Store
+    // это запускало повторную загрузку по кругу.
 
     final headers = <String, String>{
       'User-Agent': _userAgentFor(settings),
@@ -986,6 +1122,137 @@ class BrowserController extends ChangeNotifier {
     notifyListeners();
     await _store.saveCollections(collections);
   }
+
+  // ------------------------------------------------------------- расширения
+
+  /// Ставит расширение по ссылке или ID из Chrome Web Store.
+  Future<String> installExtensionFromStore(String input) async {
+    final folder = await ExtensionsService.installFromStore(input);
+    final extension = await ExtensionsService.addFromFolder(folder);
+    // WebView2 присваивает расширению свой ID, поэтому папку с распакованным
+    // архивом переименовываем под него — иначе не найти иконку и закрепление.
+    await ExtensionsService.adoptFolder(folder, extension.id);
+    await refreshExtensions();
+    return extension.name;
+  }
+
+  /// Возвращает ID расширения, если загрузка — это .crx из Chrome Web Store.
+  String? crxExtensionId(
+    String url, {
+    String? suggestedFilename,
+    String? mimeType,
+  }) {
+    final name = (suggestedFilename ?? '').toLowerCase();
+    final mime = (mimeType ?? '').toLowerCase();
+    final looksLikeCrx = url.contains('clients2.google.com/service/update2/crx') ||
+        url.toLowerCase().endsWith('.crx') ||
+        name.endsWith('.crx') ||
+        mime.contains('chrome-extension');
+    if (!looksLikeCrx) return null;
+    // Сначала ищем ID в адресе (там он бывает в encoded-виде), затем
+    // в имени файла: магазин называет файл «<id>.crx».
+    for (final source in [Uri.decodeFull(url), suggestedFilename ?? '']) {
+      final match = RegExp(r'[a-p]{32}').firstMatch(source);
+      if (match != null) return match.group(0);
+    }
+    return null;
+  }
+
+  /// Установка расширения, начатая как загрузка .crx (магазин отдаёт файл).
+  Future<void> startExtensionInstall(String id) async {
+    try {
+      final name = await installExtensionFromStore(id);
+      _say('Расширение установлено: $name');
+    } catch (error) {
+      _say('Не удалось установить расширение: $error');
+    }
+  }
+
+  /// Магазин не умеет ставить расширения вне Chrome, поэтому на странице
+  /// расширения рисуем свою кнопку «Установить».
+  Future<void> installStoreHelper(
+    InAppWebViewController webController,
+    String id,
+  ) async {
+    final script = _storeHelperScript.replaceAll('__EXT_ID__', id);
+    try {
+      await webController.evaluateJavascript(source: script);
+    } catch (_) {
+      // страница могла не догрузиться — кнопку просто не покажем
+    }
+  }
+
+  static const String _storeHelperScript = r'''
+(function(){
+  var id = "__EXT_ID__";
+  if (window.__shubkaStoreHelper === id) return;
+  window.__shubkaStoreHelper = id;
+  function build(){
+    if (!document.body || document.getElementById('__shubka_install')) return;
+    var box = document.createElement('div');
+    box.id = '__shubka_install';
+    box.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;display:none;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:rgba(24,20,44,0.94);box-shadow:0 10px 30px rgba(0,0,0,0.45);font:13px/1.3 "Segoe UI",Arial,sans-serif;color:#fff';
+    var label = document.createElement('span');
+    label.textContent = 'Установить в Shubka';
+    var btn = document.createElement('button');
+    btn.textContent = 'Установить';
+    btn.style.cssText = 'cursor:pointer;border:0;border-radius:10px;padding:7px 14px;background:linear-gradient(135deg,#8b5cf6,#d946ef);color:#fff;font:600 13px "Segoe UI",Arial,sans-serif';
+    var status = document.createElement('span');
+    status.style.color = '#c4b5fd';
+    btn.addEventListener('click', function(){
+      btn.disabled = true;
+      status.textContent = 'устанавливаем…';
+      window.flutter_inappwebview.callHandler('shubkaInstallExtension', id).then(function(result){
+        if (result === 'ok') {
+          status.textContent = 'готово';
+          setTimeout(function(){ box.remove(); }, 1500);
+        } else {
+          status.textContent = 'ошибка';
+          btn.disabled = false;
+        }
+      }).catch(function(){
+        status.textContent = 'ошибка';
+        btn.disabled = false;
+      });
+    });
+    box.appendChild(label);
+    box.appendChild(btn);
+    box.appendChild(status);
+    document.body.appendChild(box);
+
+    // Панель показывается только при наведении на ссылку или кнопку,
+    // чтобы не мешать и не висеть в углу постоянно.
+    var shown = false;
+    function update(){
+      var hit = false;
+      try {
+        var el = document.elementFromPoint(lastX, lastY);
+        hit = !!(el && el.closest && el.closest('a[href], button, [role="button"]'));
+      } catch (_) {}
+      if (hit !== shown) {
+        shown = hit;
+        box.style.display = hit ? 'flex' : 'none';
+      }
+    }
+    var lastX = -1;
+    var lastY = -1;
+    document.addEventListener('mousemove', function(e){
+      lastX = e.clientX;
+      lastY = e.clientY;
+      update();
+    }, true);
+    document.addEventListener('mouseleave', function(){
+      if (shown) { shown = false; box.style.display = 'none'; }
+    }, true);
+  }
+  build();
+  var tries = 0;
+  var timer = setInterval(function(){
+    build();
+    if (document.getElementById('__shubka_install') || ++tries > 40) clearInterval(timer);
+  }, 250);
+})();
+''';
 
   /// Прячет рекламные блоки на странице и возвращает их количество.
   Future<int> applyAdBlock(BrowserTab tab) async {
